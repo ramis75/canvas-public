@@ -1,6 +1,53 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { CanvasElement, Camera, ToolType } from "@/types/canvas";
+import {
+  CanvasElement,
+  Camera,
+  ToolType,
+  FreehandElement,
+} from "@/types/canvas";
+
+/**
+ * Clone an element with a new ID and offset its position.
+ */
+function cloneElementWithOffset(
+  element: CanvasElement,
+  offset: number
+): CanvasElement {
+  const newId = crypto.randomUUID();
+  switch (element.type) {
+    case "freehand": {
+      const el = element as FreehandElement;
+      return {
+        ...el,
+        id: newId,
+        points: el.points.map((pt) => [pt[0] + offset, pt[1] + offset, pt[2]]),
+      };
+    }
+    case "rectangle":
+    case "text":
+    case "image":
+      return { ...element, id: newId, x: element.x + offset, y: element.y + offset };
+    case "circle":
+      return { ...element, id: newId, cx: element.cx + offset, cy: element.cy + offset };
+    case "line":
+    case "arrow":
+      return {
+        ...element,
+        id: newId,
+        x1: element.x1 + offset,
+        y1: element.y1 + offset,
+        x2: element.x2 + offset,
+        y2: element.y2 + offset,
+      };
+    default: {
+      // Fallback: use JSON parse/stringify to deep clone
+      const cloned = JSON.parse(JSON.stringify(element)) as CanvasElement;
+      (cloned as CanvasElement & { id: string }).id = newId;
+      return cloned;
+    }
+  }
+}
 
 interface CanvasState {
   // State
@@ -12,6 +59,9 @@ interface CanvasState {
   strokeWidth: number;
   fontSize: number;
   selectedElementId: string | null;
+
+  // Clipboard
+  clipboard: CanvasElement | null;
 
   // History (undo/redo)
   history: CanvasElement[][];
@@ -29,6 +79,17 @@ interface CanvasState {
   setStrokeWidth: (width: number) => void;
   setFontSize: (size: number) => void;
   setSelectedElementId: (id: string | null) => void;
+
+  // Clipboard actions
+  copyElement: () => void;
+  pasteElement: () => void;
+  duplicateElement: () => void;
+
+  // Layer ordering actions
+  bringToFront: () => void;
+  sendToBack: () => void;
+  moveUp: () => void;
+  moveDown: () => void;
 
   // History actions
   pushHistory: () => void;
@@ -53,6 +114,7 @@ export const useCanvasStore = create<CanvasState>()(
       strokeWidth: 3,
       fontSize: 24,
       selectedElementId: null,
+      clipboard: null,
       history: [[]],
       historyIndex: 0,
 
@@ -94,6 +156,110 @@ export const useCanvasStore = create<CanvasState>()(
       setStrokeWidth: (width) => set({ strokeWidth: width }),
       setFontSize: (size) => set({ fontSize: size }),
       setSelectedElementId: (id) => set({ selectedElementId: id }),
+
+      // ---- Clipboard actions ----
+      copyElement: () => {
+        const state = get();
+        if (!state.selectedElementId) return;
+        const el = state.elements.find(
+          (e) => e.id === state.selectedElementId
+        );
+        if (el) {
+          set({ clipboard: { ...el } });
+        }
+      },
+
+      pasteElement: () => {
+        const state = get();
+        if (!state.clipboard) return;
+        state.pushHistory();
+        const PASTE_OFFSET = 20;
+        const newElement = cloneElementWithOffset(
+          state.clipboard,
+          PASTE_OFFSET
+        );
+        set((s) => ({
+          elements: [...s.elements, newElement],
+          selectedElementId: newElement.id,
+        }));
+      },
+
+      duplicateElement: () => {
+        const state = get();
+        if (!state.selectedElementId) return;
+        const el = state.elements.find(
+          (e) => e.id === state.selectedElementId
+        );
+        if (!el) return;
+        state.pushHistory();
+        const DUPE_OFFSET = 20;
+        const newElement = cloneElementWithOffset(el, DUPE_OFFSET);
+        set((s) => ({
+          elements: [...s.elements, newElement],
+          selectedElementId: newElement.id,
+        }));
+      },
+
+      // ---- Layer ordering actions ----
+      bringToFront: () => {
+        set((state) => {
+          if (!state.selectedElementId) return state;
+          const idx = state.elements.findIndex(
+            (e) => e.id === state.selectedElementId
+          );
+          if (idx === -1 || idx === state.elements.length - 1) return state;
+          const newElements = [...state.elements];
+          const [el] = newElements.splice(idx, 1);
+          newElements.push(el);
+          return { elements: newElements };
+        });
+      },
+
+      sendToBack: () => {
+        set((state) => {
+          if (!state.selectedElementId) return state;
+          const idx = state.elements.findIndex(
+            (e) => e.id === state.selectedElementId
+          );
+          if (idx === -1 || idx === 0) return state;
+          const newElements = [...state.elements];
+          const [el] = newElements.splice(idx, 1);
+          newElements.unshift(el);
+          return { elements: newElements };
+        });
+      },
+
+      moveUp: () => {
+        set((state) => {
+          if (!state.selectedElementId) return state;
+          const idx = state.elements.findIndex(
+            (e) => e.id === state.selectedElementId
+          );
+          if (idx === -1 || idx === state.elements.length - 1) return state;
+          const newElements = [...state.elements];
+          [newElements[idx], newElements[idx + 1]] = [
+            newElements[idx + 1],
+            newElements[idx],
+          ];
+          return { elements: newElements };
+        });
+      },
+
+      moveDown: () => {
+        set((state) => {
+          if (!state.selectedElementId) return state;
+          const idx = state.elements.findIndex(
+            (e) => e.id === state.selectedElementId
+          );
+          if (idx === -1 || idx === 0) return state;
+          const newElements = [...state.elements];
+          [newElements[idx], newElements[idx - 1]] = [
+            newElements[idx - 1],
+            newElements[idx],
+          ];
+          return { elements: newElements };
+        });
+      },
 
       pushHistory: () => {
         set((state) => {

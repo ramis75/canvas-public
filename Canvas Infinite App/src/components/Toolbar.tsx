@@ -20,11 +20,26 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCcw,
+  Copy,
+  ClipboardPaste,
+  CopyPlus,
+  ArrowUpToLine,
+  ArrowDownToLine,
+  ChevronUp,
+  ChevronDown,
+  FileImage,
+  FileCode,
   LucideIcon,
 } from "lucide-react";
 import ColorPicker from "./ColorPicker";
+import { exportToPNG, exportToSVG } from "@/utils/exportCanvas";
 
-const tools: { type: ToolType; icon: LucideIcon; label: string; shortcut: string }[] = [
+const tools: {
+  type: ToolType;
+  icon: LucideIcon;
+  label: string;
+  shortcut: string;
+}[] = [
   { type: "select", icon: MousePointer2, label: "Select", shortcut: "V" },
   { type: "pan", icon: Hand, label: "Pan", shortcut: "H" },
   { type: "draw", icon: Pencil, label: "Draw", shortcut: "D" },
@@ -68,6 +83,31 @@ function ToolButton({
   );
 }
 
+function SmallButton({
+  icon: Icon,
+  label,
+  onClick,
+  disabled,
+}: {
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      title={label}
+      className={`p-1.5 rounded-md transition-colors text-gray-500 hover:bg-gray-100 hover:text-gray-800 ${
+        disabled ? "opacity-40 cursor-not-allowed" : "cursor-pointer"
+      }`}
+    >
+      <Icon size={16} />
+    </button>
+  );
+}
+
 export default function Toolbar() {
   const activeTool = useCanvasStore((s) => s.activeTool);
   const setTool = useCanvasStore((s) => s.setTool);
@@ -76,6 +116,7 @@ export default function Toolbar() {
   const fontSize = useCanvasStore((s) => s.fontSize);
   const setFontSize = useCanvasStore((s) => s.setFontSize);
   const selectedElementId = useCanvasStore((s) => s.selectedElementId);
+  const clipboard = useCanvasStore((s) => s.clipboard);
   const undo = useCanvasStore((s) => s.undo);
   const redo = useCanvasStore((s) => s.redo);
   const deleteElement = useCanvasStore((s) => s.deleteElement);
@@ -83,6 +124,18 @@ export default function Toolbar() {
   const clearCanvas = useCanvasStore((s) => s.clearCanvas);
   const camera = useCanvasStore((s) => s.camera);
   const setCamera = useCanvasStore((s) => s.setCamera);
+  const elements = useCanvasStore((s) => s.elements);
+
+  // Clipboard
+  const copyElement = useCanvasStore((s) => s.copyElement);
+  const pasteElement = useCanvasStore((s) => s.pasteElement);
+  const duplicateElement = useCanvasStore((s) => s.duplicateElement);
+
+  // Layer ordering
+  const bringToFront = useCanvasStore((s) => s.bringToFront);
+  const sendToBack = useCanvasStore((s) => s.sendToBack);
+  const moveUp = useCanvasStore((s) => s.moveUp);
+  const moveDown = useCanvasStore((s) => s.moveDown);
 
   const handleDelete = () => {
     if (selectedElementId) {
@@ -105,10 +158,20 @@ export default function Toolbar() {
     setCamera({ x: 0, y: 0, zoom: 1 });
   };
 
+  const handleExportPNG = () => {
+    exportToPNG(elements);
+  };
+
+  const handleExportSVG = () => {
+    exportToSVG(elements);
+  };
+
+  const hasSelection = !!selectedElementId;
+
   return (
     <>
       {/* Main tool sidebar */}
-      <div className="fixed left-4 top-1/2 -translate-y-1/2 z-40 flex flex-col gap-1 bg-white rounded-xl shadow-lg border border-gray-200 p-2">
+      <div className="fixed left-4 top-1/2 -translate-y-1/2 z-40 flex flex-col gap-1 bg-white rounded-xl shadow-lg border border-gray-200 p-2 max-h-[90vh] overflow-y-auto">
         {/* Tool buttons */}
         {tools.map((tool) => (
           <ToolButton
@@ -187,12 +250,89 @@ export default function Toolbar() {
           label="Delete"
           shortcut="Del"
           onClick={handleDelete}
-          disabled={!selectedElementId}
+          disabled={!hasSelection}
         />
       </div>
 
-      {/* Bottom-right zoom controls */}
+      {/* Right sidebar — context actions (shown when element selected) */}
+      {hasSelection && (
+        <div className="fixed right-4 top-1/2 -translate-y-1/2 z-40 flex flex-col gap-0.5 bg-white rounded-xl shadow-lg border border-gray-200 p-2">
+          {/* Clipboard actions */}
+          <span className="text-[10px] text-gray-400 uppercase tracking-wider px-1 mb-1">
+            Clipboard
+          </span>
+          <SmallButton
+            icon={Copy}
+            label="Copy (Ctrl+C)"
+            onClick={copyElement}
+          />
+          <SmallButton
+            icon={ClipboardPaste}
+            label="Paste (Ctrl+V)"
+            onClick={pasteElement}
+            disabled={!clipboard}
+          />
+          <SmallButton
+            icon={CopyPlus}
+            label="Duplicate (Ctrl+D)"
+            onClick={duplicateElement}
+          />
+
+          {/* Divider */}
+          <div className="w-full h-px bg-gray-200 my-1.5" />
+
+          {/* Layer ordering */}
+          <span className="text-[10px] text-gray-400 uppercase tracking-wider px-1 mb-1">
+            Layers
+          </span>
+          <SmallButton
+            icon={ArrowUpToLine}
+            label="Bring to Front"
+            onClick={bringToFront}
+          />
+          <SmallButton
+            icon={ChevronUp}
+            label="Move Up"
+            onClick={moveUp}
+          />
+          <SmallButton
+            icon={ChevronDown}
+            label="Move Down"
+            onClick={moveDown}
+          />
+          <SmallButton
+            icon={ArrowDownToLine}
+            label="Send to Back"
+            onClick={sendToBack}
+          />
+        </div>
+      )}
+
+      {/* Bottom-right controls */}
       <div className="fixed bottom-4 right-4 z-40 flex items-center gap-2 bg-white rounded-lg shadow-md border border-gray-200 px-3 py-1.5">
+        {/* Export buttons */}
+        <button
+          onClick={handleExportPNG}
+          className="flex items-center gap-1 text-gray-500 hover:text-gray-700 p-1 cursor-pointer"
+          title="Export as PNG"
+          disabled={elements.length === 0}
+        >
+          <FileImage size={16} />
+          <span className="text-xs">PNG</span>
+        </button>
+        <button
+          onClick={handleExportSVG}
+          className="flex items-center gap-1 text-gray-500 hover:text-gray-700 p-1 cursor-pointer"
+          title="Export as SVG"
+          disabled={elements.length === 0}
+        >
+          <FileCode size={16} />
+          <span className="text-xs">SVG</span>
+        </button>
+
+        <div className="w-px h-4 bg-gray-200 mx-1" />
+
+        {/* Zoom controls */}
         <button
           onClick={zoomOut}
           className="text-gray-500 hover:text-gray-700 p-1 cursor-pointer"

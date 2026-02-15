@@ -179,6 +179,21 @@ export default function Canvas() {
           state.redo();
           return;
         }
+        if (e.key === "c") {
+          e.preventDefault();
+          state.copyElement();
+          return;
+        }
+        if (e.key === "v") {
+          e.preventDefault();
+          state.pasteElement();
+          return;
+        }
+        if (e.key === "d") {
+          e.preventDefault();
+          state.duplicateElement();
+          return;
+        }
         return;
       }
 
